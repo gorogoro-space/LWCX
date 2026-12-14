@@ -452,7 +452,7 @@ public class LWCPlayerListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onMoveItem(InventoryMoveItemEvent event) {
         if (plugin.getLWC().useAlternativeHopperProtection()
-                && !(event.getSource().getHolder() instanceof HopperMinecart || event.getDestination().getHolder() instanceof HopperMinecart)) {
+                && !(event.getSource().getHolder(false) instanceof HopperMinecart || event.getDestination().getHolder(false) instanceof HopperMinecart)) {
             return;
         }
 
@@ -489,8 +489,8 @@ public class LWCPlayerListener implements Listener {
         InventoryHolder initiatorHolder;
 
         try {
-            holder = inventory.getHolder();
-            initiatorHolder = initiator.getHolder();
+            holder = inventory.getHolder(false);
+            initiatorHolder = initiator.getHolder(false);
         } catch (AbstractMethodError e) {
             return false;
         }
