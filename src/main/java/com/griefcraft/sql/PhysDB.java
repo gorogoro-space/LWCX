@@ -216,8 +216,9 @@ public class PhysDB extends Database {
         int count = 0;
 
         try {
+            // LOWER() を付けると player のインデックスが使われず、全件走査になる(player には小文字の UUID が入っている)
             PreparedStatement statement = prepare(
-                    "SELECT COUNT(*) AS count FROM " + prefix + "history WHERE LOWER(player) = LOWER(?)");
+                    "SELECT COUNT(*) AS count FROM " + prefix + "history WHERE player = ?");
             UUID uuid = UUIDRegistry.getUUID(player);
             statement.setString(1, uuid != null ? uuid.toString() : player);
 
@@ -1571,8 +1572,9 @@ public class PhysDB extends Database {
             player = uuid.toString();
         }
         try {
+            // LOWER() を付けると player のインデックスが使われず、全件走査になる(player には小文字の UUID が入っている)
             PreparedStatement statement = prepare(
-                    "SELECT * FROM " + prefix + "history WHERE LOWER(player) = LOWER(?) ORDER BY id DESC LIMIT ?,?");
+                    "SELECT * FROM " + prefix + "history WHERE player = ? ORDER BY id DESC LIMIT ?,?");
             statement.setString(1, player);
             statement.setInt(2, start);
             statement.setInt(3, count);
