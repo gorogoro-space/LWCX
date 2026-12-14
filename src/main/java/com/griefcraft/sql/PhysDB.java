@@ -61,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -220,7 +221,7 @@ public class PhysDB extends Database {
             PreparedStatement statement = prepare(
                     "SELECT COUNT(*) AS count FROM " + prefix + "history WHERE player = ?");
             UUID uuid = UUIDRegistry.getUUID(player);
-            statement.setString(1, uuid != null ? uuid.toString() : player);
+            statement.setString(1, (uuid != null ? uuid.toString() : player).toLowerCase(Locale.ROOT));
 
             // 必ず閉じる(キャッシュされた文で読み取りのトランザクションを残さない)
             try (ResultSet set = statement.executeQuery()) {
@@ -1575,7 +1576,7 @@ public class PhysDB extends Database {
             // LOWER() を付けると player のインデックスが使われず、全件走査になる(player には小文字の UUID が入っている)
             PreparedStatement statement = prepare(
                     "SELECT * FROM " + prefix + "history WHERE player = ? ORDER BY id DESC LIMIT ?,?");
-            statement.setString(1, player);
+            statement.setString(1, player.toLowerCase(Locale.ROOT));
             statement.setInt(2, start);
             statement.setInt(3, count);
 
