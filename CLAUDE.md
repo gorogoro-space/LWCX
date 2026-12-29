@@ -81,6 +81,7 @@
 - 保護の総数(`protectionCount`)とキャッシュの件数を厳密に比べていたため、1 件ずれるだけでキャッシュを使わなくなり、マグネットがメインスレッドで SQL を実行し続けていた(2.4.3 で修正。`ProtectionCache` の `complete` フラグで判定する)
 - マグネットの収納枠を周回の累計で計算すると、使わなかった枠が貯まって一度に大量に吸い込む(2.4.3 の開発中に発生。毎 tick 分を足し、1 tick 分を上限にした)
 - SQLite を WAL にしたところ、`PhysDB` の件数を数えるメソッドなどが `ResultSet` を閉じていなかったため、チェックポイントが進まず `-wal` が大きくなり続けた(2.4.4 の開発中に発生。try-with-resources で閉じるようにした)。書き込みを止めた状態で、別のプロセスから `sqlite3 lwc.db "PRAGMA wal_checkpoint(PASSIVE);"` を実行し、結果の 3 つ目(checkpointed)が 2 つ目(log)に届いているかを見ると切り分けられる
+- `/lwc admin purge` で、メインスレッドが約 3,500ms 止まった(2026-12-28 に本番で発生)。最後の `precache()`(全件の読み直し)と、`Lower(owner)`・`Lower(player)` で索引が使われない SQL が原因。`precache()` は、消した保護を場所(cacheKey)でキャッシュから外していたことの埋め合わせだった。本番には同じ場所に保護が 2 つ以上ある場所が 42 か所あり、`byCacheKey` は 1 つの場所に 1 つしか持てないので、場所で外すと別の人の保護まで外れる。`LWC.fastRemoveProtections` で、DB から消したあとに ID で外し、同じ場所に残った保護をメモリーの中で戻すようにして、purge・expire の `precache()` をやめた。あわせて、1 件ごとの `Protection.removeCache()` は `radiusRemoveCache()`(343 か所を引く)が 25,000 件で約 900ms かかるので、まとめて消すときは `removeProtection()` と、byCacheKey・byKnownBlock を 1 回ずつ走査して消した ID を外す `ProtectionCache.removeProtectionIds` を使う(known-null は触らない)。`WeakLRUCache.processQueue()` は、GC で中身の消えた弱い参照をキーだけで外していたので、同じキーに入れ直した保護まで GC のあとで外れる恐れがあった。`remove(key, weakValue)` で、同じ弱い参照のときだけ外すようにした
 - 動作確認は目で追える設定(マグネットの `perSweep` を小さくするなど)で行う
 
 ## 使わない機能
@@ -92,6 +93,10 @@
   - 中身はアイテムの種類・数・耐久値だけを保存する。エンチャント・名前・本の中身などは失われる
   - `restore` は保護を今の DB に足す形で全件登録し直す(約 104 万件に増える)。ブロックは種類だけを置き直すので、向きなども戻らない
 - バックアップは、サーバーを止めて `plugins/LWC/lwc.db` をコピーする方法で取る。動作中に取るときは `sqlite3 lwc.db "VACUUM INTO '<コピー先>'"` を使う(WAL なので、動作中に `lwc.db` だけをコピーしても直近の変更が入らない)
+
+### `/lwc admin purgebanned`(機能していない。使わない)
+- `AdminPurgeBanned.loadBannedPlayers()` は `banned-players.txt`(1.7.6 より前の形式)を読む。今の Paper は `banned-players.json` に保存するので、`banned-players.txt` がなければ何もしない
+- 仮に `banned-players.json` を読むように直すと、BAN された人を 1 人ずつ消すため、人数分の SQL と走査がメインスレッドでくり返される。直すときは全員をまとめて 1 回で消す形にする
 
 ## ファイル構成(src/main/java/com/griefcraft/)
 

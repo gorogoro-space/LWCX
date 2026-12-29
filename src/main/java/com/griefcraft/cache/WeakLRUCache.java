@@ -30,10 +30,14 @@ package com.griefcraft.cache;
 
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Similar to LRUCache but instead uses WeakReferences.
@@ -105,7 +109,8 @@ public class WeakLRUCache<K, V> implements Map<K, V> {
         WeakValue<V, K> weakValue;
         while ((weakValue = (WeakValue<V, K>) queue.poll()) != null) {
             // remove it from the cache
-            weakCache.remove(weakValue.key);
+            // そのキーに同じ弱い参照が入っているときだけ外す(あとから同じキーに入れた別の値を外さない)
+            weakCache.remove(weakValue.key, weakValue);
         }
     }
 
@@ -174,6 +179,35 @@ public class WeakLRUCache<K, V> implements Map<K, V> {
     public V remove(Object key) {
         WeakValue<V, K> old = weakCache.remove(key);
         return old != null ? old.get() : null;
+    }
+
+    /**
+     * 値が条件に合うエントリーをすべて外す。弱い参照の中身が消えている(null)エントリーも外す。
+     * 1 回の走査で、イテレーターから外す(走査中に get・put はしない)。
+     *
+     * @param filter 外す値の条件
+     * @return 外したエントリーのキー(中身が消えていたものは含まない)
+     */
+    public List<K> removeValues(Predicate<? super V> filter) {
+        processQueue();
+
+        List<K> removed = new ArrayList<>();
+        Iterator<Map.Entry<K, WeakValue<V, K>>> iter = weakCache.entrySet().iterator();
+
+        while (iter.hasNext()) {
+            Map.Entry<K, WeakValue<V, K>> entry = iter.next();
+            WeakValue<V, K> weakRef = entry.getValue();
+            V value = weakRef != null ? weakRef.get() : null;
+
+            if (value == null) {
+                iter.remove();
+            } else if (filter.test(value)) {
+                removed.add(entry.getKey());
+                iter.remove();
+            }
+        }
+
+        return removed;
     }
 
     public void putAll(Map<? extends K, ? extends V> m) {

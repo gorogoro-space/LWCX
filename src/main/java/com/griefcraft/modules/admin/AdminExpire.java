@@ -77,11 +77,6 @@ public class AdminExpire extends JavaModule {
         // remove the protections
         int completed = lwc.fastRemoveProtections(sender, "last_accessed <= " + threshold + " AND last_accessed >= 0", shouldRemoveBlocks);
 
-        // reset the cache
-        if (completed > 0) {
-            LWC.getInstance().getPhysicalDatabase().precache();
-        }
-
         lwc.sendLocale(sender, "protection.admin.expire.removed", "count", completed);
 
     }

@@ -1370,9 +1370,10 @@ public class PhysDB extends Database {
         UUID uuid = UUIDRegistry.getUUID(player);
         try {
             PreparedStatement statement = prepare(
-                    "UPDATE " + prefix + "history SET status = ? WHERE Lower(player) = Lower(?)");
+                    "UPDATE " + prefix + "history SET status = ? WHERE player = ?");
             statement.setInt(1, History.Status.INACTIVE.ordinal());
-            statement.setObject(2, uuid);
+            // player は小文字で保存されているので、Lower() を使わずに索引で探す
+            statement.setString(2, (uuid != null ? uuid.toString() : player).toLowerCase(Locale.ROOT));
 
             statement.executeUpdate();
         } catch (SQLException e) {

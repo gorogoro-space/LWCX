@@ -1073,8 +1073,9 @@ public class LWC {
      */
     public int fastRemoveProtectionsByPlayer(CommandSender sender, String player, boolean shouldRemoveBlocks) {
         UUID uuid = UUIDRegistry.getUUID(player);
+        // owner は小文字で保存されているので、Lower() を使わずに索引で探す
         int ret = fastRemoveProtections(sender,
-                "Lower(owner) = Lower('" + (uuid != null ? uuid.toString() : player) + "')", shouldRemoveBlocks);
+                "owner = '" + (uuid != null ? uuid.toString() : player).toLowerCase(Locale.ROOT) + "'", shouldRemoveBlocks);
 
         // invalid any history objects associated with the player
         physicalDatabase.invalidateHistory(player);
@@ -1102,6 +1103,8 @@ public class LWC {
     public int fastRemoveProtections(CommandSender sender, String where, boolean shouldRemoveBlocks) {
         List<Integer> exemptedBlocks = configuration.getIntList("optional.exemptBlocks", new ArrayList<Integer>());
         List<Integer> toRemove = new LinkedList<>();
+        // 消す保護の ID と、その場所(cacheKey)
+        Map<Integer, String> removeKeys = new LinkedHashMap<>();
         List<Block> removeBlocks = null;
         int totalProtections = physicalDatabase.getProtectionCount();
         int completed = 0;
@@ -1160,11 +1163,8 @@ public class LWC {
                     removeBlocks.add(protection.getBlock());
                 }
 
-                // Remove it from the cache if it's in there
-                Protection cached = protectionCache.getProtection(protection.getCacheKey());
-                if (cached != null) {
-                    cached.removeCache();
-                }
+                // キャッシュから外すのは、DB から消したあと(removeProtectionsFromCache)
+                removeKeys.put(protection.getId(), protection.getCacheKey());
 
                 completed++;
             }
@@ -1174,7 +1174,15 @@ public class LWC {
             resultStatement.close();
 
             // flush all of the queries
-            fullRemoveProtections(sender, toRemove);
+            try {
+                fullRemoveProtections(sender, toRemove);
+            } catch (SQLException e) {
+                // 途中まで消えていることがあるので、DB から全件を読み直してキャッシュを合わせる
+                physicalDatabase.precache();
+                throw e;
+            }
+
+            removeProtectionsFromCache(removeKeys);
 
             if (shouldRemoveBlocks) {
                 removeBlocks(sender, removeBlocks);
@@ -1184,6 +1192,68 @@ public class LWC {
         }
 
         return completed;
+    }
+
+    /**
+     * DB から消した保護をキャッシュから外し、同じ場所に残っている別の保護をキャッシュに戻す。
+     * byCacheKey は 1 つの場所に 1 つの保護しか持てないため、場所で外すと別の人の保護まで外れることがある。
+     * SQL は使わず、キャッシュ(メモリー)の中だけで行う。
+     * 1 件ずつ Protection.removeCache() を呼ぶと、radiusRemoveCache() が 1 件ごとに 343 か所を引いて遅いので、
+     * ID で外したあと、byCacheKey・byKnownBlock を 1 回ずつ走査して、消した ID のものを外す。
+     * known-null は、保護を消しても「保護が無い」ことは変わらないので、触らない。
+     *
+     * @param removeKeys 消した保護の ID と、その場所(cacheKey)
+     */
+    private void removeProtectionsFromCache(Map<Integer, String> removeKeys) {
+        if (removeKeys.isEmpty()) {
+            return;
+        }
+
+        // 消した保護があった場所(ProtectionFinder のブロックの場所、走査で外したキーも含む)
+        Set<String> removedLocations = new HashSet<>();
+
+        // 1. ID で探して外す(references・byId・magnets と、ProtectionFinder のブロックの場所)
+        for (Map.Entry<Integer, String> entry : removeKeys.entrySet()) {
+            removedLocations.add(entry.getValue());
+
+            Protection cached = protectionCache.getProtectionById(entry.getKey());
+            if (cached == null) {
+                // キャッシュから追い出されていたときは、2 の走査で外す
+                continue;
+            }
+
+            removedLocations.add(cached.getCacheKey());
+
+            // removeProtection() は ProtectionFinder のブロックの場所を、誰の保護かを確かめずに消す
+            if (cached.getProtectionFinder() != null) {
+                for (BlockState state : cached.getProtectionFinder().getBlocks()) {
+                    removedLocations.add(protectionCache.cacheKey(state.getLocation()));
+                }
+            }
+
+            protectionCache.removeProtection(cached);
+        }
+
+        // 2. byCacheKey・byKnownBlock に残っている、消した ID のものを外す。
+        // ProtectionFinder のブロックは fullMatchBlocks() で変わるので、今のブロックに無い場所にも残っていることがある
+        removedLocations.addAll(protectionCache.removeProtectionIds(removeKeys.keySet()));
+
+        // 3. 消した場所に残っている保護を集める。references はアクセス順の LinkedHashMap なので、
+        // 見ている間は keySet() を回すだけにし、references の get・put はしない。
+        // 値が変わったあとに消された古いインスタンスが references に残っていることがあるので、
+        // byId から同じインスタンスが返るものだけを戻す
+        List<Protection> restore = new ArrayList<>();
+        for (Protection protection : protectionCache.getReferences().keySet()) {
+            if (removedLocations.contains(protection.getCacheKey())
+                    && !removeKeys.containsKey(protection.getId())
+                    && protectionCache.getProtectionById(protection.getId()) == protection) {
+                restore.add(protection);
+            }
+        }
+
+        for (Protection protection : restore) {
+            protectionCache.addProtection(protection);
+        }
     }
 
     /**

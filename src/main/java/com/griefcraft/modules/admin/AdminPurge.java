@@ -72,9 +72,6 @@ public class AdminPurge extends JavaModule {
             lwc.fastRemoveProtectionsByPlayer(sender, toRemove, shouldRemoveBlocks);
             lwc.sendLocale(sender, "protection.admin.purge.finalize", "player", toRemove);
         }
-
-        // reload the cache!
-        LWC.getInstance().getPhysicalDatabase().precache();
     }
 
 }

@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ProtectionCache {
 
@@ -346,6 +347,25 @@ public class ProtectionCache {
                 remove(cacheKey(state.getLocation()));
             }
         }
+    }
+
+    /**
+     * byCacheKey・byKnownBlock を 1 回ずつ走査し、値が指定した ID の保護であるエントリーを外す。
+     * まとめて消す処理(LWC.fastRemoveProtections)から使う。known-null には触れない。
+     *
+     * @param ids 外す保護の ID
+     * @return 外したエントリーのキー
+     */
+    public List<String> removeProtectionIds(Set<Integer> ids) {
+        List<String> removed = new ArrayList<>();
+
+        if (ids.isEmpty()) {
+            return removed;
+        }
+
+        removed.addAll(byCacheKey.removeValues(protection -> ids.contains(protection.getId())));
+        removed.addAll(byKnownBlock.removeValues(protection -> ids.contains(protection.getId())));
+        return removed;
     }
 
     public Protection getProtection(BlockState block) {
